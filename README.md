@@ -19,6 +19,13 @@ A simple Mac app that hides the black camera notch by drawing a black bar across
 4. Closing the window keeps the bar. Click the app's Dock icon to bring the window back.
 5. Quit the app (⌘Q) to remove the bar completely.
 
+### First launch after downloading
+This app isn't signed with an Apple Developer ID, so macOS may say it "can't be opened" the first time. To open it anyway:
+- **Right-click** (or Control-click) **Notch Hider** → **Open** → **Open**, or
+- Go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+You only need to do this once.
+
 **Optional:**
 - Drag the app into the **Applications** folder.
 - To start it automatically at login, add it under **System Settings → General → Login Items**.
