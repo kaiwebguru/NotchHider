@@ -2,6 +2,7 @@
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 
+var CONTACT_EMAIL = "kaiwebguru@gmail.com";
 var DEFAULT_HEIGHT = 33; // measured: notch = 32pt, menu bar = 33pt on this MacBook
 var bar = null, ctlWin = null, toggle = null, statusLabel = null, controller = null;
 var hideOn = false;
@@ -102,6 +103,9 @@ function setHidden(on) {
 ObjC.registerSubclass({
   name: "NotchController",
   methods: {
+    "contact:": { types: ["void", ["id"]], implementation: function (sender) {
+      $.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString("mailto:" + CONTACT_EMAIL + "?subject=Notch%20Hider"));
+    } },
     "toggled:": { types: ["void", ["id"]], implementation: function (sender) { setHidden(sender.state == 1); } },
     // Displays added/removed/rearranged, resolution changed, lid opened/closed, wake from sleep
     "screensChanged:": { types: ["void", ["id"]], implementation: function (n) { updateBar(false); } },
@@ -128,7 +132,7 @@ function watchScreens() {
 }
 
 function buildUI() {
-  var W = 300, H = 130;
+  var W = 300, H = 150;
   ctlWin = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
     $.NSMakeRect(0, 0, W, H),
     $.NSWindowStyleMaskTitled | $.NSWindowStyleMaskClosable | $.NSWindowStyleMaskMiniaturizable,
@@ -139,16 +143,16 @@ function buildUI() {
 
   var title = $.NSTextField.labelWithString("Hide Notch");
   title.font = $.NSFont.boldSystemFontOfSize(17);
-  title.frame = $.NSMakeRect(24, 72, 180, 24);
+  title.frame = $.NSMakeRect(24, 92, 180, 24);
   v.addSubview(title);
 
   statusLabel = $.NSTextField.labelWithString("");
   statusLabel.textColor = $.NSColor.secondaryLabelColor;
-  statusLabel.frame = $.NSMakeRect(24, 50, 200, 18);
+  statusLabel.frame = $.NSMakeRect(24, 70, 200, 18);
   v.addSubview(statusLabel);
 
   controller = $.NotchController.alloc.init;
-  toggle = $.NSSwitch.alloc.initWithFrame($.NSMakeRect(W - 24 - 42, 70, 42, 26));
+  toggle = $.NSSwitch.alloc.initWithFrame($.NSMakeRect(W - 24 - 42, 90, 42, 26));
   toggle.target = controller;
   toggle.action = "toggled:";
   v.addSubview(toggle);
@@ -156,8 +160,20 @@ function buildUI() {
   var note = $.NSTextField.labelWithString("Quit the app (⌘Q) to remove the bar.");
   note.font = $.NSFont.systemFontOfSize(11);
   note.textColor = $.NSColor.tertiaryLabelColor;
-  note.frame = $.NSMakeRect(24, 16, 260, 16);
+  note.frame = $.NSMakeRect(24, 38, 260, 16);
   v.addSubview(note);
+
+  // Contact line: click to write an email
+  var contact = $.NSButton.alloc.initWithFrame($.NSMakeRect(24, 12, 260, 18));
+  contact.bordered = false;
+  contact.title = "Contact: " + CONTACT_EMAIL;
+  contact.font = $.NSFont.systemFontOfSize(11);
+  contact.contentTintColor = $.NSColor.linkColor;
+  contact.alignment = $.NSTextAlignmentLeft;
+  contact.toolTip = "Send an email about Notch Hider";
+  contact.target = controller;
+  contact.action = "contact:";
+  v.addSubview(contact);
 
   ctlWin.center;
 }
