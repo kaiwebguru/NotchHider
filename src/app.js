@@ -132,7 +132,7 @@ function watchScreens() {
 }
 
 function buildUI() {
-  var W = 300, H = 150;
+  var W = 300, H = 214;
   ctlWin = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
     $.NSMakeRect(0, 0, W, H),
     $.NSWindowStyleMaskTitled | $.NSWindowStyleMaskClosable | $.NSWindowStyleMaskMiniaturizable,
@@ -143,16 +143,16 @@ function buildUI() {
 
   var title = $.NSTextField.labelWithString("Hide Notch");
   title.font = $.NSFont.boldSystemFontOfSize(17);
-  title.frame = $.NSMakeRect(24, 92, 180, 24);
+  title.frame = $.NSMakeRect(24, 156, 180, 24);
   v.addSubview(title);
 
   statusLabel = $.NSTextField.labelWithString("");
   statusLabel.textColor = $.NSColor.secondaryLabelColor;
-  statusLabel.frame = $.NSMakeRect(24, 70, 200, 18);
+  statusLabel.frame = $.NSMakeRect(24, 134, 200, 18);
   v.addSubview(statusLabel);
 
   controller = $.NotchController.alloc.init;
-  toggle = $.NSSwitch.alloc.initWithFrame($.NSMakeRect(W - 24 - 42, 90, 42, 26));
+  toggle = $.NSSwitch.alloc.initWithFrame($.NSMakeRect(W - 24 - 42, 154, 42, 26));
   toggle.target = controller;
   toggle.action = "toggled:";
   v.addSubview(toggle);
@@ -160,13 +160,21 @@ function buildUI() {
   var note = $.NSTextField.labelWithString("Quit the app (⌘Q) to remove the bar.");
   note.font = $.NSFont.systemFontOfSize(11);
   note.textColor = $.NSColor.tertiaryLabelColor;
-  note.frame = $.NSMakeRect(24, 38, 260, 16);
+  note.frame = $.NSMakeRect(24, 104, 260, 16);
   v.addSubview(note);
 
-  // Contact line: click to write an email
-  var contact = $.NSButton.alloc.initWithFrame($.NSMakeRect(24, 12, 260, 18));
+  // A note from the author, with a clickable email below it
+  var hello = $.NSTextField.wrappingLabelWithString(
+    "Hi, my name is Kai and I created this app for a class project at Harvard University. " +
+    "Please contact me if you find any bugs. Thanks for your support.");
+  hello.font = $.NSFont.systemFontOfSize(11);
+  hello.textColor = $.NSColor.secondaryLabelColor;
+  hello.frame = $.NSMakeRect(24, 34, W - 48, 60);
+  v.addSubview(hello);
+
+  var contact = $.NSButton.alloc.initWithFrame($.NSMakeRect(26, 12, 260, 18));
   contact.bordered = false;
-  contact.title = "Contact: " + CONTACT_EMAIL;
+  contact.title = CONTACT_EMAIL;
   contact.font = $.NSFont.systemFontOfSize(11);
   contact.contentTintColor = $.NSColor.linkColor;
   contact.alignment = $.NSTextAlignmentLeft;

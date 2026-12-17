@@ -99,7 +99,7 @@ Questions, bug reports or ideas: **kaiwebguru@gmail.com**. You can also click th
 - Fixed the black bar sometimes showing up in the middle of the screen instead of at the top. macOS could move the bar's window without telling the app, and the app only placed the bar once, at launch. The app now moves the bar back whenever displays change (monitor plugged in or out, lid, resolution, wake, Spaces). It also checks every 2 seconds where the bar is really drawn and fixes it if it has moved.
 - With several displays, the bar is now placed behind the menu bar of the notch display specifically.
 - If the built-in display isn't in use (lid closed), no bar is drawn.
-- Added a clickable **Contact** email link to the app window.
+- Added a short note from Kai at the bottom of the app window, with a clickable email link for bug reports.
 
 **December 12, 2026**
 - Measured the notch and menu bar, and confirmed a 33 pt bar height.
