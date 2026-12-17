@@ -4,21 +4,30 @@ ObjC.import("CoreGraphics");
 
 var DEFAULT_HEIGHT = 33; // measured: notch = 32pt, menu bar = 33pt on this MacBook
 var bar = null, ctlWin = null, toggle = null, statusLabel = null, controller = null;
+var hideOn = false;
 
+// The built-in display with the notch, or null if none is connected (e.g. lid closed).
 function notchScreen() {
   var screens = $.NSScreen.screens;
   for (var i = 0; i < screens.count; i++) {
     var s = screens.objectAtIndex(i);
     if (s.safeAreaInsets.top > 0) return s;
   }
-  return $.NSScreen.mainScreen;
+  return null;
+}
+
+// Where the bar belongs right now: across the top edge of the notch screen.
+// Screen coordinates change when displays are added/removed/rearranged, so this
+// must be recomputed every time instead of only at launch.
+function barFrame(s) {
+  var f = s.frame;
+  var h = Math.max(DEFAULT_HEIGHT, s.safeAreaInsets.top);
+  return $.NSMakeRect(f.origin.x, f.origin.y + f.size.height - h, f.size.width, h);
 }
 
 function makeBar() {
-  var s = notchScreen(), f = s.frame;
-  var h = Math.max(DEFAULT_HEIGHT, s.safeAreaInsets.top);
   var w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
-    $.NSMakeRect(f.origin.x, f.origin.y + f.size.height - h, f.size.width, h),
+    $.NSMakeRect(0, 0, 100, DEFAULT_HEIGHT),
     $.NSWindowStyleMaskBorderless, $.NSBackingStoreBuffered, false);
   w.backgroundColor = $.NSColor.blackColor;
   w.opaque = true;
@@ -32,26 +41,60 @@ function makeBar() {
   return w;
 }
 
-// The system menu bar window (owned by Window Server, level 24). We sit directly
-// behind it, so menu titles and icons draw on top of our black bar.
-function menubarWindowNumber() {
+// The system menu bar window on the notch screen (owned by Window Server, level 24).
+// We sit directly behind it, so menu titles and icons draw on top of our black bar.
+// With several displays there is one menu bar per display: pick the one at the
+// top of the notch screen (CG coordinates: origin at top-left of the main display).
+function menubarWindowNumber(s) {
+  var mainH = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
+  var f = s.frame, cgTop = mainH - (f.origin.y + f.size.height);
   var list = ObjC.deepUnwrap(ObjC.castRefToObject(
     $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
   for (var i = 0; i < list.length; i++) {
-    var w = list[i];
-    if (w.kCGWindowLayer == 24 && w.kCGWindowOwnerName == "Window Server") return w.kCGWindowNumber;
+    var w = list[i], b = w.kCGWindowBounds;
+    if (w.kCGWindowLayer == 24 && w.kCGWindowOwnerName == "Window Server" &&
+        Math.abs(b.X - f.origin.x) < 1 && Math.abs(b.Y - cgTop) < 1) return w.kCGWindowNumber;
   }
   return 0;
 }
 
-function showBar() {
-  var n = menubarWindowNumber();
+// The bar's actual on-screen bounds according to the Window Server (CG coordinates).
+function serverBounds() {
+  var info = ObjC.deepUnwrap(ObjC.castRefToObject(
+    $.CGWindowListCopyWindowInfo($.kCGWindowListOptionIncludingWindow, bar.windowNumber)));
+  return (info && info.length && info[0].kCGWindowIsOnscreen) ? info[0].kCGWindowBounds : null;
+}
+
+function barIsWhereItBelongs(s) {
+  var want = barFrame(s), b = serverBounds();
+  if (!b) return false;
+  var mainH = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
+  var cgY = mainH - (want.origin.y + want.size.height);
+  return Math.abs(b.X - want.origin.x) < 1 && Math.abs(b.Y - cgY) < 1 &&
+         Math.abs(b.Width - want.size.width) < 1 && Math.abs(b.Height - want.size.height) < 1;
+}
+
+// Put the bar where it belongs (or take it away). Safe to call at any time.
+// force: the Window Server moved the bar behind Cocoa's back, so Cocoa still
+// believes the frame is right and would skip a same-frame setFrame. Hide it and
+// nudge the frame first so the real position is pushed again.
+function updateBar(force) {
+  var s = hideOn ? notchScreen() : null;
+  if (!s) { bar.orderOut(null); return; }
+  var want = barFrame(s);
+  if (force) {
+    bar.orderOut(null);
+    bar.setFrameDisplay($.NSMakeRect(want.origin.x, want.origin.y - 1, want.size.width, want.size.height), false);
+  }
+  bar.setFrameDisplay(want, true);
+  var n = menubarWindowNumber(s);
   if (n) bar.orderWindowRelativeTo($.NSWindowBelow, n);
   else bar.orderFrontRegardless;
 }
 
 function setHidden(on) {
-  if (on) showBar(); else bar.orderOut(null);
+  hideOn = on;
+  updateBar();
   toggle.state = on ? 1 : 0;
   statusLabel.stringValue = on ? "Notch is hidden" : "Notch is visible";
 }
@@ -59,9 +102,30 @@ function setHidden(on) {
 ObjC.registerSubclass({
   name: "NotchController",
   methods: {
-    "toggled:": { types: ["void", ["id"]], implementation: function (sender) { setHidden(sender.state == 1); } }
+    "toggled:": { types: ["void", ["id"]], implementation: function (sender) { setHidden(sender.state == 1); } },
+    // Displays added/removed/rearranged, resolution changed, lid opened/closed, wake from sleep
+    "screensChanged:": { types: ["void", ["id"]], implementation: function (n) { updateBar(false); } },
+    // Safety net: every 2 s, check where the Window Server is really drawing the bar.
+    // macOS can move the bar's window on its own (seen as a black strip in the middle
+    // of the screen) without telling the app, so the window's own frame isn't enough.
+    "tick:": { types: ["void", ["id"]], implementation: function (t) {
+      if (!hideOn) return;
+      var s = notchScreen();
+      if (!s) { if (bar.isVisible) bar.orderOut(null); return; }
+      if (!barIsWhereItBelongs(s)) updateBar(true);
+    } }
   }
 });
+
+function watchScreens() {
+  var nc = $.NSNotificationCenter.defaultCenter;
+  nc.addObserverSelectorNameObject(controller, "screensChanged:",
+    $.NSApplicationDidChangeScreenParametersNotification, $());
+  var wnc = $.NSWorkspace.sharedWorkspace.notificationCenter;
+  wnc.addObserverSelectorNameObject(controller, "screensChanged:", $.NSWorkspaceDidWakeNotification, $());
+  wnc.addObserverSelectorNameObject(controller, "screensChanged:", $.NSWorkspaceActiveSpaceDidChangeNotification, $());
+  $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(2, controller, "tick:", $(), true);
+}
 
 function buildUI() {
   var W = 300, H = 130;
@@ -101,6 +165,7 @@ function buildUI() {
 function run() {
   bar = makeBar();
   buildUI();
+  watchScreens();                // keep the bar at the top when displays change
   setHidden(true);               // hide the notch as soon as the app opens
   ctlWin.makeKeyAndOrderFront(null);
   $.NSApplication.sharedApplication.activateIgnoringOtherApps(true);

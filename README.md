@@ -6,7 +6,7 @@ A simple Mac app that hides the black camera notch by drawing a black bar across
 |---|---|
 | **Created by** | Developer Kai |
 | **Date created** | December 12, 2026 |
-| **Last updated** | December 12, 2026 |
+| **Last updated** | December 17, 2026 |
 | **Platform** | macOS 26 (Tahoe), MacBook with a notch |
 
 ---
@@ -87,6 +87,11 @@ After editing `src/app.js`, quit the app and rebuild:
 ---
 
 ## Changelog
+
+**December 17, 2026**
+- Fixed the black bar sometimes showing up in the middle of the screen instead of at the top. macOS could move the bar's window without telling the app, and the app only placed the bar once, at launch. The app now moves the bar back whenever displays change (monitor plugged in or out, lid, resolution, wake, Spaces). It also checks every 2 seconds where the bar is really drawn and fixes it if it has moved.
+- With several displays, the bar is now placed behind the menu bar of the notch display specifically.
+- If the built-in display isn't in use (lid closed), no bar is drawn.
 
 **December 12, 2026**
 - Measured the notch and menu bar, and confirmed a 33 pt bar height.
