@@ -22,6 +22,92 @@ var cornersSwitch = null, notchExt = null, extBox = null;
 var corners = [], timerWin = null, timerBtn = null, moodWin = null, moodBtn = null, moodMenu = null;
 var timerRunning = false, timerStart = 0, timerElapsed = 0;   // ms
 var moodIndex = 0;
+var timerSessionStart = null, timerSessionEnd = null;
+var timerLogs = [], timerLogMenu = null, timerHistoryBtn = null;
+var pendingTimerClick = null, pendingTimerClickAt = 0;
+var TIMER_LOG_KEY = "timerSessionLogs.v1";
+
+function loadTimerLogs() {
+  try {
+    var saved = prefs.stringForKey(TIMER_LOG_KEY);
+    var logs = saved ? JSON.parse(ObjC.unwrap(saved)) : [];
+    if (Array.isArray(logs)) timerLogs = logs.filter(function (log) {
+      return log && typeof log.startedAt == "number" && isFinite(log.startedAt) &&
+        typeof log.endedAt == "number" && isFinite(log.endedAt) && log.endedAt >= log.startedAt &&
+        typeof log.durationMs == "number" && isFinite(log.durationMs) && log.durationMs > 0;
+    });
+  } catch (e) { timerLogs = []; }
+}
+
+function fmtTimestamp(ms) {
+  var d = new Date(ms);
+  var two = function (n) { return (n < 10 ? "0" : "") + n; };
+  var h = d.getHours();
+  return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " +
+    two(h % 12 || 12) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds()) + (h < 12 ? "am" : "pm");
+}
+
+function cancelTimerClick() {
+  if (pendingTimerClick) pendingTimerClick.invalidate;
+  pendingTimerClick = null;
+}
+
+function toggleTimerAt(now) {
+  if (timerRunning) {
+    timerElapsed += Math.max(0, now - timerStart);
+    timerSessionEnd = now;
+    timerRunning = false;
+  } else {
+    if (timerSessionStart === null) timerSessionStart = now;
+    timerStart = now;
+    timerRunning = true;
+  }
+  refreshTimer();
+  layoutExtras();
+}
+
+function resetTimer() {
+  cancelTimerClick();
+  timerRunning = false;
+  timerElapsed = 0;
+  timerSessionStart = null;
+  timerSessionEnd = null;
+  refreshTimer();
+  layoutExtras();
+}
+
+function saveTimerSession(now) {
+  var elapsed = timerElapsed + (timerRunning ? Math.max(0, now - timerStart) : 0);
+  if (timerSessionStart !== null && elapsed > 0) {
+    var log = { startedAt: timerSessionStart, endedAt: timerRunning ? now : timerSessionEnd, durationMs: elapsed };
+    // Persist before resetting so a write failure does not discard the session.
+    var nextLogs = [log].concat(timerLogs);
+    prefs.setObjectForKey(JSON.stringify(nextLogs), TIMER_LOG_KEY);
+    timerLogs = nextLogs;
+    resetTimer();
+  }
+  showTimerLogs();
+}
+
+function showTimerLogs() {
+  timerLogMenu = $.NSMenu.alloc.initWithTitle("Time logs");
+  var header = timerLogMenu.addItemWithTitleActionKeyEquivalent("Time logs · " + timerLogs.length + " saved", "", "");
+  header.enabled = false;
+  timerLogMenu.addItem($.NSMenuItem.separatorItem);
+  if (!timerLogs.length) {
+    var empty = timerLogMenu.addItemWithTitleActionKeyEquivalent("No logs yet. Double-click the timer to save.", "", "");
+    empty.enabled = false;
+  }
+  timerLogs.forEach(function (log) {
+    var item = timerLogMenu.addItemWithTitleActionKeyEquivalent(
+      fmtTimestamp(log.endedAt) + "  ·  " + fmtTime(log.durationMs) + " active\n" +
+      "From " + fmtTimestamp(log.startedAt) + " → " + fmtTimestamp(log.endedAt), "", "");
+    item.enabled = false;
+    item.toolTip = "Active duration excludes pauses. Dates use your Mac's local time zone.";
+  });
+  // NSView coordinates start at the bottom: open immediately below the timer.
+  timerLogMenu.popUpMenuPositioningItemAtLocationInView($(), $.NSMakePoint(0, -4), timerBtn);
+}
 
 // The built-in display with the notch, or null if none is connected (e.g. lid closed).
 function notchScreen() {
@@ -183,13 +269,18 @@ function fmtTime(ms) {
   return (h ? h + ":" : "") + two(m) + ":" + two(sec);
 }
 
-function timerMs() { return timerElapsed + (timerRunning ? Date.now() - timerStart : 0); }
+function timerMs() { return timerElapsed + (timerRunning ? Math.max(0, Date.now() - timerStart) : 0); }
 
 function refreshTimer() {
   if (!timerBtn) return;
   timerBtn.title = fmtTime(timerMs());
   timerBtn.contentTintColor = timerRunning ? $.NSColor.systemGreenColor : $.NSColor.whiteColor;
-  timerBtn.toolTip = timerRunning ? "Click to stop" : "Click to start  \u00B7  right-click to reset";
+  // Blink a paused session twice per second; keep the hit area and layout stable.
+  // A fresh/reset timer stays steady, and resuming restores full opacity at once.
+  var paused = !timerRunning && timerSessionStart !== null;
+  timerBtn.alphaValue = paused && Math.floor((Date.now() - timerSessionEnd) / 500) % 2 ? 0.15 : 1;
+  timerBtn.toolTip = (timerRunning ? "Click to pause" : "Click to start or resume") +
+    " · Double-click to save and reset · ▾ for time logs";
 }
 
 function refreshMood() {
@@ -219,10 +310,19 @@ function widgetWindow(button) {
 function makeWidgets() {
   timerBtn = widgetButton("timerClicked:");
   var tm = $.NSMenu.alloc.initWithTitle("Timer");
+  var history = tm.addItemWithTitleActionKeyEquivalent("Show time logs…", "timerHistory:", "");
+  history.target = controller;
   var reset = tm.addItemWithTitleActionKeyEquivalent("Reset timer", "timerReset:", "");
   reset.target = controller;
   timerBtn.menu = tm;                          // right-click
   timerWin = widgetWindow(timerBtn);
+  timerHistoryBtn = widgetButton("timerHistory:");
+  timerHistoryBtn.title = "▾";
+  timerHistoryBtn.toolTip = "Show saved time logs";
+  timerHistoryBtn.autoresizingMask = 0;
+  timerBtn.autoresizingMask = 0;
+  timerWin.contentView.addSubview(timerHistoryBtn);
+  loadTimerLogs();
 
   moodBtn = widgetButton("moodClicked:");
   moodBtn.toolTip = "Click to set your mood";
@@ -252,10 +352,12 @@ function notchEdges(s) {
 // Returns the widget's frame [x, width] so the notch extension can wrap around it.
 function placeWidget(w, btn, s, side) {
   var f = s.frame, h = barHeight(s), edges = notchEdges(s), GAP = 8;
-  var width = Math.ceil(btn.fittingSize.width) + 12;
+  var historyWidth = side == "right" ? 22 : 0;
+  var width = Math.ceil(btn.fittingSize.width) + 12 + historyWidth;
   var x = side == "left" ? edges[0] - GAP - width : edges[1] + GAP;
   w.setFrameDisplay($.NSMakeRect(x, f.origin.y + f.size.height - h, width, h), true);
-  btn.frame = $.NSMakeRect(0, 0, width, h);
+  btn.frame = $.NSMakeRect(0, 0, width - historyWidth, h);
+  if (historyWidth) timerHistoryBtn.frame = $.NSMakeRect(width - historyWidth, 0, historyWidth, h);
   w.orderFrontRegardless;
   return [x, width];
 }
@@ -326,17 +428,42 @@ ObjC.registerSubclass({
     "cornersToggled:": { types: ["void", ["id"]], implementation: function (b) { cornersOn = b.state == 1; layoutExtras(); } },
     "timerToggled:": { types: ["void", ["id"]], implementation: function (b) { timerOn = b.state == 1; layoutExtras(); } },
     "moodToggled:": { types: ["void", ["id"]], implementation: function (b) { moodOn = b.state == 1; layoutExtras(); } },
-    // Timer: starts at 00:00; click to start, click again to stop (click once more to resume)
+    // Defer single clicks so a double-click never also pauses/resumes. Use the
+    // original click timestamp so gesture recognition adds no recorded time.
     "timerClicked:": { types: ["void", ["id"]], implementation: function (b) {
-      if (timerRunning) { timerElapsed += Date.now() - timerStart; timerRunning = false; }
-      else { timerStart = Date.now(); timerRunning = true; }
-      refreshTimer();
+      var event = $.NSApplication.sharedApplication.currentEvent;
+      if (event && event.clickCount == 2) {
+        var end = pendingTimerClick ? pendingTimerClickAt : Date.now();
+        cancelTimerClick();
+        saveTimerSession(end);
+      } else if (!event || event.clickCount <= 1) {
+        if (pendingTimerClick) {
+          var previous = pendingTimerClickAt;
+          cancelTimerClick();
+          toggleTimerAt(previous);
+        }
+        pendingTimerClickAt = Date.now();
+        pendingTimerClick = $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(
+          $.NSEvent.doubleClickInterval + 0.02, controller, "timerSingleClick:", $(), false);
+      }
+    } },
+    "timerSingleClick:": { types: ["void", ["id"]], implementation: function (t) {
+      pendingTimerClick = null;
+      toggleTimerAt(pendingTimerClickAt);
+    } },
+    "timerHistory:": { types: ["void", ["id"]], implementation: function (b) {
+      if (pendingTimerClick) {
+        var clickedAt = pendingTimerClickAt;
+        cancelTimerClick();
+        toggleTimerAt(clickedAt);
+      }
+      showTimerLogs();
     } },
     "timerReset:": { types: ["void", ["id"]], implementation: function (b) {
-      timerRunning = false; timerElapsed = 0; refreshTimer(); layoutExtras();
+      resetTimer();
     } },
     "timerTick:": { types: ["void", ["id"]], implementation: function (t) {
-      if (!timerRunning) return;
+      if (!timerRunning && timerSessionStart === null) return;
       var before = timerBtn.title.js.length;
       refreshTimer();
       if (timerBtn.title.js.length != before) layoutExtras();   // e.g. 59:59 -> 1:00:00

@@ -24,7 +24,11 @@ A simple Mac app that hides the black camera notch by drawing a black bar across
 Each extra has its own switch in the app window, and all are on by default.
 
 - **Round corners:** the screen gets rounded corners (12 pt): the top two just under the black bar, the bottom two at the bottom of the screen. Only available while **Hide Notch** is on; otherwise the switch is greyed out.
-- **Timer (right of the notch):** shows **00:00**. Click it to start (it turns green), click again to stop. Clicking again carries on from where it stopped. Right-click → **Reset timer** to go back to 00:00.
+- **Timer (right of the notch):** shows **00:00**. Click to start (green), click again to pause, and click again to resume. **Double-click to save the session and reset to 00:00** for the next task. A dropdown opens below the timer with the latest logs first. Click **▾** beside the timer (or right-click → **Show time logs…**) to reopen it. Each log shows its end date/time, start → end time span, and active duration (pauses excluded). Logs are saved locally and remain after quitting. Right-click → **Reset timer** discards the current session without saving; existing logs remain. Single clicks wait briefly for your Mac’s double-click interval to distinguish the two gestures.
+
+  The timer blinks while paused and becomes steady green when resumed. A fresh or reset timer stays steady white.
+
+  Example: start at `2026-12-23 10:00:00am`, run for 37 seconds, then double-click: the log shows `2026-12-23 10:00:37am · 00:37 active` and the full start/end span. Dates use your Mac’s local time zone. If paused before saving, the end time is when you paused.
 - **Mood (left of the notch):** shows **😊 Set mood**. Click it to pick a mood emoji from a menu. The app remembers your choice next time it opens.
 
 With **Hide Notch** on, the timer and mood sit on the black bar. With it off, the notch is drawn wider (black, with rounded bottom corners like the real notch) so the timer and mood sit inside it. They sit on top of the menu bar so they can be clicked. If an app has so many menus that they reach the notch, the last ones are covered.
@@ -89,6 +93,8 @@ NotchHider/
 
 You don't need Xcode. The app is written in **JavaScript for Automation (JXA)**, which is built into macOS, and is packaged with macOS's built-in tools (`osacompile`, `sips`, `iconutil`, `plutil`, `codesign`).
 
+Run the timer regression checks with `node tests/timer.cjs` (requires Node.js).
+
 After editing `src/app.js`, quit the app and rebuild:
 
 ```sh
@@ -106,6 +112,7 @@ Questions, bug reports or ideas: **kaiwebguru@gmail.com**. You can also click th
 ## Changelog
 
 **December 23, 2026 (1.0 Beta)**
+- Double-click the timer to save and reset a session, with persistent date/time spans and active durations in a dropdown below the timer. Use ▾ to review past logs.
 - Round corners: optional rounded screen corners.
 - Timer next to the notch: starts at 00:00, click to start and stop, right-click to reset.
 - Mood next to the notch: a smiley with "Set mood" by default; click to choose another emoji.
