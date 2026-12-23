@@ -4,6 +4,30 @@ User-reported glitches, with the screenshot, what went wrong, and what was fixed
 
 ---
 
+## With Hide Notch off: timer and mood missing, round corners hanging below the menu bar
+
+| | |
+|---|---|
+| **Screenshots** | `20261223_190432.jpg`, `20261223_190442.jpg`, `20261223_190449.jpg`, `Screenshot 2026-12-23 at 7.03.32 PM.png`, `Screenshot 2026-12-23 at 7.03.55 PM.png` |
+| **Reported** | December 23, 2026 |
+| **Resolved** | December 23, 2026 |
+| **Status** | Fixed |
+
+### What the user saw
+- With **Hide Notch** off, the **Timer** and **Mood** switches were on, but neither showed up next to the notch.
+- With **Hide Notch** off, **Round corners** could still be turned on, and the top-left corner hung below the green menu bar.
+- (Earlier the same day, before a quick fix, the timer and mood showed as two black boxes on the green menu bar.)
+
+### What happened
+- The timer and mood have black backgrounds so they blend into the black bar. Without the bar they looked like loose boxes, so the quick fix simply hid them whenever the notch was visible.
+- The top round corners are placed just under the black bar. Without the bar they end up under the menu bar.
+
+### What was fixed (`src/app.js`)
+1. **Wider notch:** with the notch visible, the app draws a black shape over the notch and the timer and mood, with rounded bottom corners like the real notch, so the notch looks longer and the timer and mood sit inside it.
+2. **Round corners need Hide Notch:** the switch is greyed out and shown off while the notch is visible. Turning Hide Notch back on restores the corners if they were on before.
+
+---
+
 ## Black bar shows up in the middle of the screen
 
 | | |

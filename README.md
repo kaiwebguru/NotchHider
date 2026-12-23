@@ -6,7 +6,8 @@ A simple Mac app that hides the black camera notch by drawing a black bar across
 |---|---|
 | **Created by** | Developer Kai |
 | **Date created** | December 12, 2026 |
-| **Last updated** | December 17, 2026 |
+| **Version** | 1.0 Beta |
+| **Last updated** | December 23, 2026 |
 | **Platform** | macOS 26 (Tahoe), MacBook with a notch |
 
 ---
@@ -18,6 +19,15 @@ A simple Mac app that hides the black camera notch by drawing a black bar across
 3. Flip the switch to show or hide the black bar.
 4. Closing the window keeps the bar. Click the app's Dock icon to bring the window back.
 5. Quit the app (⌘Q) to remove the bar completely.
+
+### Extras (1.0 Beta)
+Each extra has its own switch in the app window, and all are on by default.
+
+- **Round corners:** the screen gets rounded corners (12 pt): the top two just under the black bar, the bottom two at the bottom of the screen. Only available while **Hide Notch** is on; otherwise the switch is greyed out.
+- **Timer (right of the notch):** shows **00:00**. Click it to start (it turns green), click again to stop. Clicking again carries on from where it stopped. Right-click → **Reset timer** to go back to 00:00.
+- **Mood (left of the notch):** shows **😊 Set mood**. Click it to pick a mood emoji from a menu. The app remembers your choice next time it opens.
+
+With **Hide Notch** on, the timer and mood sit on the black bar. With it off, the notch is drawn wider (black, with rounded bottom corners like the real notch) so the timer and mood sit inside it. They sit on top of the menu bar so they can be clicked. If an app has so many menus that they reach the notch, the last ones are covered.
 
 ### First launch after downloading
 This app isn't signed with an Apple Developer ID, so macOS may say it "can't be opened" the first time. To open it anyway:
@@ -94,6 +104,14 @@ Questions, bug reports or ideas: **kaiwebguru@gmail.com**. You can also click th
 ---
 
 ## Changelog
+
+**December 23, 2026 (1.0 Beta)**
+- Round corners: optional rounded screen corners.
+- Timer next to the notch: starts at 00:00, click to start and stop, right-click to reset.
+- Mood next to the notch: a smiley with "Set mood" by default; click to choose another emoji.
+- New switches in the app window turn each extra on or off.
+- With Hide Notch off, the notch is drawn wider to hold the timer and mood, instead of them showing up as loose black boxes (or not at all).
+- Round corners can only be turned on while Hide Notch is on. With the notch visible, the top corners hung below the menu bar.
 
 **December 17, 2026**
 - Fixed the black bar sometimes showing up in the middle of the screen instead of at the top. macOS could move the bar's window without telling the app, and the app only placed the bar once, at launch. The app now moves the bar back whenever displays change (monitor plugged in or out, lid, resolution, wake, Spaces). It also checks every 2 seconds where the bar is really drawn and fixes it if it has moved.
