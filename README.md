@@ -7,7 +7,7 @@ A simple Mac app that hides the black camera notch by drawing a black bar across
 | **Created by** | Developer Kai |
 | **Date created** | December 12, 2026 |
 | **Version** | 1.0 Beta |
-| **Last updated** | December 23, 2026 |
+| **Last updated** | December 24, 2026 |
 | **Platform** | macOS 26 (Tahoe), MacBook with a notch |
 
 ---
@@ -29,7 +29,10 @@ Each extra has its own switch in the app window, and all are on by default.
   The timer blinks while paused and becomes steady green when resumed. A fresh or reset timer stays steady white.
 
   Example: start at `2026-12-23 10:00:00am`, run for 37 seconds, then double-click: the log shows `2026-12-23 10:00:37am · 00:37 active` and the full start/end span. Dates use your Mac’s local time zone. If paused before saving, the end time is when you paused.
-- **Mood (left of the notch):** shows **😊 Set mood**. Click it to pick a mood emoji from a menu. The app remembers your choice next time it opens.
+- **Mood (left of the notch):** shows **😊 Set mood**. Click it to pick a mood emoji from a menu. Choose **Add custom mood…** to enter your own emoji and mood name (up to 32 characters). Use **Choose emoji…** to open the Mac emoji picker, or type/paste an emoji. **Save mood** adds it to the menu and selects it immediately. Your custom moods and selected mood are remembered next time the app opens.
+- **Block cursor at notch:** on whenever the app launches. The pointer stops just outside the physical camera cutout when moving or dragging into it from either side or below. Move down and around the notch to reach the other side. The mood, timer and visible menu bar remain reachable. Protection works with **Hide Notch** on or off and adapts when displays change. Switch it off to restore normal pointer movement; quitting the app also stops protection.
+
+  The guard checks that macOS actually creates and enables its mouse-event filter. It does not require a broader Accessibility grant when macOS allows that filter directly. **Cursor stops at the physical notch** means the filter is active. If macOS denies the filter, the app explicitly reports **Not active** and provides **Allow access…**; use the corresponding Accessibility setting only in that case. The switch requests protection; the status confirms whether it is running. The guard handles mouse movement and dragging; it does not monitor keyboard input or save mouse events.
 
 With **Hide Notch** on, the timer and mood sit on the black bar. With it off, the notch is drawn wider (black, with rounded bottom corners like the real notch) so the timer and mood sit inside it. They sit on top of the menu bar so they can be clicked. If an app has so many menus that they reach the notch, the last ones are covered.
 
@@ -81,7 +84,9 @@ NotchHider/
 ├── build.sh            Rebuilds the app from src/
 ├── src/
 │   ├── app.js          App code: control window + black bar
-│   └── icon.js         Draws the app icon
+│   ├── icon.js         Draws the app icon
+│   ├── CursorGuard.m   Native mouse-event filter and helper lifecycle
+│   └── CursorBoundary.h  Notch collision geometry
 ├── bug-screenshots/    User-reported glitches and BUG-REPORTS.md
 ├── notch.js            Earlier script-only version (no window)
 └── hide_notch.sh       Turns the script-only version on/off
@@ -91,9 +96,35 @@ NotchHider/
 
 ## Building
 
-You don't need Xcode. The app is written in **JavaScript for Automation (JXA)**, which is built into macOS, and is packaged with macOS's built-in tools (`osacompile`, `sips`, `iconutil`, `plutil`, `codesign`).
+The main app uses **JavaScript for Automation (JXA)**, built into macOS. The cursor guard is an Objective-C helper compiled with Apple's Command Line Tools (`xcrun clang`); full Xcode is not required. Packaging uses `osacompile`, `sips`, `iconutil`, `plutil`, and `codesign`. The helper is bundled inside the app and exits when the main app quits; no login item or launch agent is installed.
 
-Run the timer regression checks with `node tests/timer.cjs` (requires Node.js).
+Run regression checks with `node tests/timer.cjs` and `node tests/moods.cjs` (requires Node.js).
+
+Test cursor geometry without moving the pointer or granting permissions:
+
+```sh
+xcrun clang -Wall -Wextra -framework CoreGraphics tests/cursor-boundary.c -o /tmp/notch-cursor-tests
+/tmp/notch-cursor-tests
+```
+
+After building, run `python3 tests/cursor-helper.py` to check helper startup, on/off status, permission-state handling, and cleanup when the parent exits. This does not request or grant Accessibility permission. Live physical pointer blocking should also be checked after allowing access: approach from below, left and right, try a fast sweep and a drag, and check the mood/timer, Hide Notch on/off, another display, and quitting.
+
+Test release after repeated edge contact using unposted events (no actual pointer movement or access needed):
+
+```sh
+xcrun clang -fobjc-arc -Wall -Wextra -Wno-unused-parameter -framework AppKit -framework ApplicationServices tests/cursor-events.m -o /tmp/notch-cursor-event-tests
+/tmp/notch-cursor-event-tests
+```
+
+Local development builds use an ad-hoc signature by default. macOS ties privacy grants to that exact build; an old permission row can remain checked after the executable changes while the new filter is denied. Save the timer and fully quit before replacing a build. If a fresh build reports **Not active** despite a checked row, remove only Notch Hider from the Accessibility list, add this exact app again, and verify that the app reports the filter active. Avoid replacing/re-signing the app again after granting access.
+
+If an existing Apple Development or Developer ID identity is available, use the same identity for the helper and app across builds:
+
+```sh
+NOTCH_HIDER_SIGN_IDENTITY="Your existing code-signing identity" ./build.sh
+```
+
+The build script does not create certificates or change Keychain trust.
 
 After editing `src/app.js`, quit the app and rebuild:
 
@@ -110,6 +141,13 @@ Questions, bug reports or ideas: **kaiwebguru@gmail.com**. You can also click th
 ---
 
 ## Changelog
+
+**December 24, 2026 (1.0 Beta)**
+- Cursor release follow-up: explicitly disable hardware-event suppression for each boundary correction, restore the default immediately afterward, and then restore tracking. Re-associating tracking alone was insufficient on the test Mac.
+- Fixed the permission loop: start the mouse-only event filter based on its actual availability instead of rejecting it because a broader Accessibility trust check is false. Report active only after the filter is enabled.
+- Fixed the cursor sticking after touching the notch: restore physical tracking immediately after each boundary correction, and keep active tracking history across helper status checks.
+- Cursor guard: automatically enabled at launch, with a physical notch boundary for mouse movement and dragging, display-aware geometry, on/off switch, and clear Accessibility access status.
+- Add custom moods with an emoji and mood name, alongside the built-in choices. Custom moods and the selected mood persist after quitting.
 
 **December 23, 2026 (1.0 Beta)**
 - Double-click the timer to save and reset a session, with persistent date/time spans and active durations in a dropdown below the timer. Use ▾ to review past logs.

@@ -16,6 +16,9 @@ var MOODS = [
   ["\uD83D\uDE21", "Angry"], ["\uD83E\uDD12", "Sick"], ["\u2615\uFE0F", "Coffee"],
   ["\uD83D\uDD25", "On fire"], ["\u2764\uFE0F", "Love"]
 ];
+var BUILT_IN_MOOD_COUNT = MOODS.length;
+var CUSTOM_MOOD_KEY = "customMoods.v1";
+var customMoodAlert = null, customMoodEmojiField = null;
 var prefs = $.NSUserDefaults.standardUserDefaults;
 var cornersOn = true, timerOn = true, moodOn = true;
 var cornersSwitch = null, notchExt = null, extBox = null;
@@ -26,6 +29,56 @@ var timerSessionStart = null, timerSessionEnd = null;
 var timerLogs = [], timerLogMenu = null, timerHistoryBtn = null;
 var pendingTimerClick = null, pendingTimerClickAt = 0;
 var TIMER_LOG_KEY = "timerSessionLogs.v1";
+var cursorGuardTask = null, cursorGuardOn = true;
+var cursorStatusPath = null, cursorCommandPath = null;
+var cursorStatusLabel = null, cursorAccessButton = null;
+
+function cursorGuardCommand(command) {
+  if (cursorCommandPath) $(command).writeToFileAtomicallyEncodingError(cursorCommandPath, true, $.NSUTF8StringEncoding, null);
+}
+
+function loadCursorGuard() {
+  try {
+    if (cursorGuardTask && cursorGuardTask.running) return;
+    var root = $.NSBundle.mainBundle.bundlePath.js;
+    var executable = root + "/Contents/Helpers/Notch Hider Cursor Guard.app/Contents/MacOS/CursorGuard";
+    var pid = $.NSProcessInfo.processInfo.processIdentifier;
+    var temp = $.NSTemporaryDirectory().js + "notch-cursor-" + pid;
+    cursorStatusPath = temp + ".status";
+    cursorCommandPath = temp + ".command";
+    $.NSFileManager.defaultManager.removeItemAtPathError(cursorStatusPath, null);
+    cursorGuardCommand(cursorGuardOn ? "on" : "off");
+    cursorGuardTask = $.NSTask.alloc.init;
+    cursorGuardTask.launchPath = executable;
+    cursorGuardTask.arguments = [cursorStatusPath, cursorCommandPath, String(pid)];
+    cursorGuardTask.standardOutput = $.NSFileHandle.fileHandleForWritingAtPath("/dev/null");
+    cursorGuardTask.standardError = $.NSFileHandle.fileHandleForWritingAtPath("/dev/null");
+    cursorGuardTask.launch;
+  } catch (e) { cursorGuardTask = null; }
+  refreshCursorGuard();
+}
+
+function refreshCursorGuard() {
+  if (!cursorStatusLabel) return;
+  var state = "starting";
+  if (!cursorGuardTask || !cursorGuardTask.running) state = "failed";
+  else {
+    var saved = $.NSString.stringWithContentsOfFileEncodingError(cursorStatusPath, $.NSUTF8StringEncoding, null);
+    var value = saved ? ObjC.unwrap(saved) : null;
+    if (typeof value == "string" && value.length) state = value;
+  }
+  var messages = {
+    starting: "Starting cursor protection…",
+    active: "Cursor stops at the physical notch.",
+    off: "Cursor protection is off.",
+    "no-notch": "Waiting for the built-in notch display.",
+    "permission-needed": "Not active: macOS denied the mouse filter. Check access.",
+    failed: "Not active: cursor protection could not start."
+  };
+  cursorStatusLabel.stringValue = messages[state] || messages.failed;
+  cursorAccessButton.hidden = !cursorGuardOn || (state != "permission-needed" && state != "failed");
+  cursorAccessButton.title = state == "permission-needed" ? "Allow access…" : "Retry";
+}
 
 function loadTimerLogs() {
   try {
@@ -286,6 +339,126 @@ function refreshTimer() {
 function refreshMood() {
   if (!moodBtn) return;
   moodBtn.title = MOODS[moodIndex][0] + " " + MOODS[moodIndex][1];
+  moodBtn.toolTip = moodBtn.title + " · Click to choose or add a mood";
+  if (moodMenu) {
+    for (var i = 0; i < MOODS.length; i++) moodMenu.itemWithTag(i).state = i == moodIndex ? 1 : 0;
+  }
+}
+
+function prepareCustomMood(emoji, name) {
+  emoji = emoji.replace(/[\r\n\t]+/g, " ").trim();
+  name = name.replace(/[\r\n\t]+/g, " ").trim();
+  if (!emoji || !name) return { error: "Enter both an emoji and a mood name." };
+  if (emoji.length > 32) return { error: "Please use a shorter emoji or emoji combination." };
+  if (name.length > 32) return { error: "Keep the mood name to 32 characters or fewer." };
+  return { mood: [emoji, name] };
+}
+
+function loadMoods() {
+  MOODS = MOODS.slice(0, BUILT_IN_MOOD_COUNT);
+  try {
+    var saved = prefs.stringForKey(CUSTOM_MOOD_KEY);
+    var custom = saved ? JSON.parse(ObjC.unwrap(saved)) : [];
+    if (Array.isArray(custom)) custom.forEach(function (mood) {
+      if (!Array.isArray(mood) || typeof mood[0] != "string" || typeof mood[1] != "string") return;
+      var result = prepareCustomMood(mood[0], mood[1]);
+      if (result.mood) MOODS.push(result.mood);
+    });
+  } catch (e) { /* Keep the built-in choices if saved custom moods cannot be read. */ }
+  var index = prefs.integerForKey("moodIndex");
+  moodIndex = index >= 0 && index < MOODS.length ? index : 0;
+}
+
+function rebuildMoodMenu() {
+  moodMenu = $.NSMenu.alloc.initWithTitle("Mood");
+  for (var i = 0; i < MOODS.length; i++) {
+    if (i == BUILT_IN_MOOD_COUNT) moodMenu.addItem($.NSMenuItem.separatorItem);
+    var item = moodMenu.addItemWithTitleActionKeyEquivalent(
+      MOODS[i][0] + "  " + (i == 0 ? "Smiley" : MOODS[i][1]), "moodPicked:", "");
+    item.target = controller;
+    item.tag = i;
+    item.state = i == moodIndex ? 1 : 0;
+  }
+  moodMenu.addItem($.NSMenuItem.separatorItem);
+  var add = moodMenu.addItemWithTitleActionKeyEquivalent("Add custom mood…", "customMoodAdd:", "");
+  add.target = controller;
+  add.tag = -1;
+}
+
+function addCustomMood(emoji, name) {
+  var result = prepareCustomMood(emoji, name);
+  if (result.error) return result.error;
+  var mood = result.mood, index = -1;
+  for (var i = 0; i < MOODS.length; i++) {
+    if (MOODS[i][0] == mood[0] && MOODS[i][1] == mood[1]) { index = i; break; }
+  }
+  if (index < 0) {
+    var custom = MOODS.slice(BUILT_IN_MOOD_COUNT).concat([mood]);
+    prefs.setObjectForKey(JSON.stringify(custom), CUSTOM_MOOD_KEY);
+    MOODS.push(mood);
+    index = MOODS.length - 1;
+  }
+  prefs.setIntegerForKey(index, "moodIndex");
+  moodIndex = index;
+  rebuildMoodMenu();
+  refreshMood();
+  layoutExtras();
+  return null;
+}
+
+function makeCustomMoodDialog() {
+  var alert = $.NSAlert.alloc.init;
+  alert.messageText = "Add custom mood";
+  alert.informativeText = "Choose an emoji and enter a mood name (up to 32 characters).";
+  alert.addButtonWithTitle("Save mood");
+  alert.addButtonWithTitle("Cancel");
+  var view = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 330, 130));
+  var emojiLabel = $.NSTextField.labelWithString("Emoji");
+  emojiLabel.frame = $.NSMakeRect(0, 108, 330, 18);
+  view.addSubview(emojiLabel);
+  var emoji = $.NSTextField.alloc.initWithFrame($.NSMakeRect(0, 76, 84, 28));
+  emoji.placeholderString = "e.g. 🌱";
+  emoji.font = $.NSFont.systemFontOfSize(18);
+  emoji.accessibilityLabel = "Custom mood emoji";
+  view.addSubview(emoji);
+  var picker = $.NSButton.alloc.initWithFrame($.NSMakeRect(92, 76, 150, 28));
+  picker.title = "Choose emoji…";
+  picker.bezelStyle = 1;
+  picker.target = controller;
+  picker.action = "customMoodEmoji:";
+  view.addSubview(picker);
+  var nameLabel = $.NSTextField.labelWithString("Mood name");
+  nameLabel.frame = $.NSMakeRect(0, 46, 330, 18);
+  view.addSubview(nameLabel);
+  var name = $.NSTextField.alloc.initWithFrame($.NSMakeRect(0, 12, 330, 28));
+  name.placeholderString = "e.g. Growing";
+  name.accessibilityLabel = "Custom mood name";
+  view.addSubview(name);
+  emoji.nextKeyView = name;
+  name.nextKeyView = emoji;
+  alert.accessoryView = view;
+  alert.window.initialFirstResponder = emoji;
+  return { alert: alert, emoji: emoji, name: name };
+}
+
+function showCustomMoodDialog() {
+  if (customMoodAlert) return;
+  var dialog = makeCustomMoodDialog();
+  customMoodAlert = dialog.alert;
+  customMoodEmojiField = dialog.emoji;
+  $.NSApplication.sharedApplication.activateIgnoringOtherApps(true);
+  try {
+    while (dialog.alert.runModal == $.NSAlertFirstButtonReturn) {
+      var error;
+      try { error = addCustomMood(dialog.emoji.stringValue.js, dialog.name.stringValue.js); }
+      catch (e) { error = "Could not save your mood. Please try again."; }
+      if (!error) break;
+      dialog.alert.informativeText = error;
+    }
+  } finally {
+    customMoodAlert = null;
+    customMoodEmojiField = null;
+  }
 }
 
 function widgetButton(action) {
@@ -325,18 +498,9 @@ function makeWidgets() {
   loadTimerLogs();
 
   moodBtn = widgetButton("moodClicked:");
-  moodBtn.toolTip = "Click to set your mood";
-  moodMenu = $.NSMenu.alloc.initWithTitle("Mood");
-  for (var i = 0; i < MOODS.length; i++) {
-    var it = moodMenu.addItemWithTitleActionKeyEquivalent(
-      MOODS[i][0] + "  " + (i == 0 ? "Smiley" : MOODS[i][1]), "moodPicked:", "");
-    it.target = controller;
-    it.tag = i;
-  }
+  loadMoods();
+  rebuildMoodMenu();
   moodWin = widgetWindow(moodBtn);
-
-  var saved = prefs.integerForKey("moodIndex");
-  if (saved > 0 && saved < MOODS.length) moodIndex = saved;
   refreshTimer();
   refreshMood();
 }
@@ -428,6 +592,16 @@ ObjC.registerSubclass({
     "cornersToggled:": { types: ["void", ["id"]], implementation: function (b) { cornersOn = b.state == 1; layoutExtras(); } },
     "timerToggled:": { types: ["void", ["id"]], implementation: function (b) { timerOn = b.state == 1; layoutExtras(); } },
     "moodToggled:": { types: ["void", ["id"]], implementation: function (b) { moodOn = b.state == 1; layoutExtras(); } },
+    "cursorToggled:": { types: ["void", ["id"]], implementation: function (b) {
+      cursorGuardOn = b.state == 1;
+      cursorGuardCommand(cursorGuardOn ? "on" : "off");
+      refreshCursorGuard();
+    } },
+    "cursorAccess:": { types: ["void", ["id"]], implementation: function (b) {
+      if (!cursorGuardTask || !cursorGuardTask.running) { loadCursorGuard(); return; }
+      cursorGuardCommand("access");
+      refreshCursorGuard();
+    } },
     // Defer single clicks so a double-click never also pauses/resumes. Use the
     // original click timestamp so gesture recognition adds no recorded time.
     "timerClicked:": { types: ["void", ["id"]], implementation: function (b) {
@@ -472,10 +646,19 @@ ObjC.registerSubclass({
       moodMenu.popUpMenuPositioningItemAtLocationInView($(), $.NSMakePoint(0, b.frame.size.height + 4), b);
     } },
     "moodPicked:": { types: ["void", ["id"]], implementation: function (item) {
+      if (item.tag < 0 || item.tag >= MOODS.length) return;
       moodIndex = item.tag;
       prefs.setIntegerForKey(moodIndex, "moodIndex");
       refreshMood();
       layoutExtras();   // width changes with the label
+    } },
+    "customMoodAdd:": { types: ["void", ["id"]], implementation: function (sender) {
+      showCustomMoodDialog();
+    } },
+    "customMoodEmoji:": { types: ["void", ["id"]], implementation: function (sender) {
+      if (!customMoodAlert) return;
+      customMoodAlert.window.makeFirstResponder(customMoodEmojiField);
+      $.NSApplication.sharedApplication.orderFrontCharacterPalette(null);
     } },
     // Displays added/removed/rearranged, resolution changed, lid opened/closed, wake from sleep
     "screensChanged:": { types: ["void", ["id"]], implementation: function (n) { updateBar(false); } },
@@ -483,6 +666,7 @@ ObjC.registerSubclass({
     // macOS can move the bar's window on its own (seen as a black strip in the middle
     // of the screen) without telling the app, so the window's own frame isn't enough.
     "tick:": { types: ["void", ["id"]], implementation: function (t) {
+      refreshCursorGuard();
       layoutExtras();
       if (!hideOn) return;
       var s = notchScreen();
@@ -504,7 +688,7 @@ function watchScreens() {
 }
 
 function buildUI() {
-  var W = 300, H = 330;
+  var W = 300, H = 420;
   ctlWin = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
     $.NSMakeRect(0, 0, W, H),
     $.NSWindowStyleMaskTitled | $.NSWindowStyleMaskClosable | $.NSWindowStyleMaskMiniaturizable,
@@ -515,16 +699,16 @@ function buildUI() {
 
   var title = $.NSTextField.labelWithString("Hide Notch");
   title.font = $.NSFont.boldSystemFontOfSize(17);
-  title.frame = $.NSMakeRect(24, 272, 180, 24);
+  title.frame = $.NSMakeRect(24, 362, 180, 24);
   v.addSubview(title);
 
   statusLabel = $.NSTextField.labelWithString("");
   statusLabel.textColor = $.NSColor.secondaryLabelColor;
-  statusLabel.frame = $.NSMakeRect(24, 250, 200, 18);
+  statusLabel.frame = $.NSMakeRect(24, 340, 200, 18);
   v.addSubview(statusLabel);
 
   controller = $.NotchController.alloc.init;
-  toggle = $.NSSwitch.alloc.initWithFrame($.NSMakeRect(W - 24 - 42, 270, 42, 26));
+  toggle = $.NSSwitch.alloc.initWithFrame($.NSMakeRect(W - 24 - 42, 360, 42, 26));
   toggle.target = controller;
   toggle.action = "toggled:";
   v.addSubview(toggle);
@@ -532,9 +716,10 @@ function buildUI() {
   // Extras, each with its own switch
   var extras = [["Round corners", "cornersToggled:"],
                 ["Timer (right of notch)", "timerToggled:"],
-                ["Mood (left of notch)", "moodToggled:"]];
+                ["Mood (left of notch)", "moodToggled:"],
+                ["Block cursor at notch", "cursorToggled:"]];
   for (var i = 0; i < extras.length; i++) {
-    var y = 210 - i * 30;
+    var y = 300 - i * 30;
     var lbl = $.NSTextField.labelWithString(extras[i][0]);
     lbl.frame = $.NSMakeRect(24, y + 3, 200, 18);
     v.addSubview(lbl);
@@ -546,6 +731,19 @@ function buildUI() {
     v.addSubview(sw);
     if (i == 0) cornersSwitch = sw;
   }
+
+  cursorStatusLabel = $.NSTextField.wrappingLabelWithString("Starting cursor protection…");
+  cursorStatusLabel.font = $.NSFont.systemFontOfSize(11);
+  cursorStatusLabel.textColor = $.NSColor.secondaryLabelColor;
+  cursorStatusLabel.frame = $.NSMakeRect(24, 162, W - 48, 34);
+  v.addSubview(cursorStatusLabel);
+  cursorAccessButton = $.NSButton.alloc.initWithFrame($.NSMakeRect(24, 126, 130, 28));
+  cursorAccessButton.title = "Allow access…";
+  cursorAccessButton.bezelStyle = 1;
+  cursorAccessButton.target = controller;
+  cursorAccessButton.action = "cursorAccess:";
+  cursorAccessButton.hidden = true;
+  v.addSubview(cursorAccessButton);
 
   var note = $.NSTextField.labelWithString("Quit the app (⌘Q) to remove the bar.");
   note.font = $.NSFont.systemFontOfSize(11);
@@ -582,6 +780,7 @@ function run() {
   makeNotchExtension();
   buildUI();
   makeWidgets();
+  loadCursorGuard();              // independent of the black bar and other extras
   watchScreens();                // keep the bar at the top when displays change
   setHidden(true);               // hide the notch as soon as the app opens
   ctlWin.makeKeyAndOrderFront(null);

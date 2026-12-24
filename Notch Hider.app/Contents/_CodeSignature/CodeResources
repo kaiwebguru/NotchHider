@@ -6,7 +6,7 @@
 	<dict>
 		<key>Resources/Scripts/main.scpt</key>
 		<data>
-		TWFlyQY4vCxRLhLDaNHx/pAA2ns=
+		+oVlWrhcJnIDpmvNHlJak83IrmM=
 		</data>
 		<key>Resources/applet.icns</key>
 		<data>
@@ -19,15 +19,24 @@
 	</dict>
 	<key>files2</key>
 	<dict>
+		<key>Helpers/Notch Hider Cursor Guard.app</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			I2n7D+7twNqaiDTyTDLGmbt9hBY=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"2369fb0feeedc0da9a8834f24c32c699bb7d8416" or cdhash H"ef3bd4cad627c7cc450725c2871c1dc2187c870e"</string>
+		</dict>
 		<key>Resources/Scripts/main.scpt</key>
 		<dict>
 			<key>hash</key>
 			<data>
-			TWFlyQY4vCxRLhLDaNHx/pAA2ns=
+			+oVlWrhcJnIDpmvNHlJak83IrmM=
 			</data>
 			<key>hash2</key>
 			<data>
-			oM/f8QUH10ImXCXSXnpztxnqci09WvQ1U/jn28jR5gU=
+			J4yYpkBMNCuPO0YkRfR9+D1kMPw0gsHqmnRScTE3MZg=
 			</data>
 		</dict>
 		<key>Resources/applet.icns</key>
